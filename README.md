@@ -113,3 +113,7 @@ The buddy's look is rolled from a hash of the account id plus a season salt (FNV
 ### Credits and license
 
 The code is MIT licensed; see [LICENSE](LICENSE). The species list, eyes, hat art and sprite frames in `hooks/catalog.ts` come from [claude-buddy-forge](https://github.com/dwkim0101/claude-buddy-forge) (MIT, © 2025 dwkim0101). The sprites were drawn for Claude Code and belong to Anthropic. They are included only for the picker's preview and are not covered by this repository's license; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## 友情链接 / Links
+
+- [LINUX DO](https://linux.do)
