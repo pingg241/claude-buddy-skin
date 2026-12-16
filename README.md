@@ -34,15 +34,16 @@ claude plugin install buddy-skin --marketplace pingg241/claude-buddy-skin
 - `/buddy-skin`：打开选择面板。依次点物种、稀有度、闪光、眼睛、帽子，再点「应用」。可以直接用鼠标点；用键盘的话，Tab 或方向键移动，Enter 按下，Esc 关闭。
 - `/buddy-skin 企鹅 传说 闪光`、`/buddy-skin husky epic hat ushanka`：直接用文字指定。物种可以写编号、英文名或中文名。
 - `/buddy-skin off`：恢复成你账号本来的那只。
+- `/buddy-skin status`：看看现在是哪只。
 
-应用后，buddy 下次读取账号时就会换过来，一般要几秒到一两分钟。画面没变的话按 `Ctrl+L` 重画一下。你的选择会被记住，以后启动 Claude Code 自动生效。
+点「应用」后宠物马上就会换过来：面板会自动运行一次 `/buddy-skin status`（记录里会多一行当前状态），buddy 插件就在这时重新读取账号。你的选择会被记住，以后启动 Claude Code 自动生效。
 
 ### 原理
 
 buddy 的长相是用「账号 ID + 赛季固定字符串」哈希后抽出来的（FNV-1a 加 mulberry32，依次抽稀有度、物种、眼睛、帽子、闪光、属性）。这个 mod 只在内置 buddy 插件（`cc-plugin-buddy`）读取账号信息时，也就是调用 `session.identity`、读 `~/.claude.json` 和 `buddies.json` 的时候，交给它一个预先算好的替身 ID，让它自己抽出你选的那一只。
 
 - 只影响 buddy 插件，Claude Code 的其他部分和你的登录都不受影响。
-- 孵化记录仍按你真实的账号写回磁盘。
+- 孵化记录仍按你真实的账号写回磁盘，并且只会增加、不会被删掉：buddy 插件写回的内容会先和磁盘上的记录合并。
 - 10,296 种组合各自对应的替身 ID 已经离线算好，放在 `hooks/table.ts`，所以选完立刻生效。
 - 名字、性格和属性也是一起抽出来的，所以会跟着变。
 - 只改这台电脑的终端。桌面版和网页版会自己计算，不受影响。
@@ -89,15 +90,16 @@ claude plugin install buddy-skin --marketplace pingg241/claude-buddy-skin
 - `/buddy-skin` opens the picker. Click a species, rarity, shiny, eyes and hat, then 应用 (Apply). With the keyboard, Tab or the arrow keys move, Enter presses and Esc closes.
 - `/buddy-skin penguin legendary shiny` or `/buddy-skin husky epic hat ushanka` picks by text. A species can be given by number, English name or Chinese name.
 - `/buddy-skin off` brings back your account's own buddy.
+- `/buddy-skin status` shows which one is in use.
 
-The buddy changes the next time it reads the account, usually within seconds to a minute or two. If the screen looks stale, press `Ctrl+L`. Your pick is saved and applies again whenever Claude Code starts.
+The buddy changes as soon as you press 应用 (Apply): the picker runs `/buddy-skin status` once (one line in the transcript), which is when the buddy plugin reads the account again. Your pick is saved and applies again whenever Claude Code starts.
 
 ### How it works
 
 The buddy's look is rolled from a hash of the account id plus a season salt (FNV-1a, then mulberry32 drawing rarity, species, eyes, hat, shiny and stats in that order). When the built-in buddy plugin (`cc-plugin-buddy`) reads the account through `session.identity`, `~/.claude.json` or `buddies.json`, this mod hands it a precomputed stand-in id, so the plugin rolls the buddy you picked by itself.
 
 - Only the buddy plugin sees the stand-in id. The rest of Claude Code and your login are untouched.
-- The hatch record is still saved under your real account id.
+- The hatch record is still saved under your real account id, and hatches are only ever added: what the buddy plugin writes is merged with the record on disk first.
 - Stand-in ids for all 10,296 combinations were computed offline and live in `hooks/table.ts`, so a pick applies at once.
 - The name, personality and stats come from the same roll, so they change too.
 - Only this machine's terminal changes. The desktop app and the web roll their own buddy.

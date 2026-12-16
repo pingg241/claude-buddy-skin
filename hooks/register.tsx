@@ -63,21 +63,50 @@ const current = atom({ plugin: 'buddy-skin', key: 'current' } as const, '')
 let realId: string | null = null
 let choice: Choice | null = null
 let isLoaded = false
+// Stand-in ids handed out before, beyond the precomputed ones (search's finds).
+const usedFakes = new Set<string>()
+let tableFakes: Set<string> | null = null
 
 // Takes in what an earlier session saved. At startup the buddy may ask for the
 // account before session.start has run, so the hooks call this too.
-function applySaved(savedReal: unknown, savedChoice: unknown): void {
+function applySaved(savedReal: unknown, savedChoice: unknown, savedFakes: unknown): void {
   isLoaded = true
   try {
-    if (typeof savedReal === 'string' && realId === null) {
-      realId = savedReal
+    if (typeof savedFakes === 'string') {
+      for (const id of JSON.parse(savedFakes) as unknown[]) {
+        if (typeof id === 'string') {
+          usedFakes.add(id)
+        }
+      }
     }
     if (typeof savedChoice === 'string') {
       choice = JSON.parse(savedChoice) as Choice | null
+      if (choice !== null) {
+        usedFakes.add(choice.fakeId)
+      }
+    }
+    if (typeof savedReal === 'string' && realId === null && !isFake(savedReal)) {
+      realId = savedReal
     }
   } catch {
     // A broken saved value means no choice.
   }
+}
+
+// Whether an id is one of ours: every precomputed stand-in, and any handed out.
+function isFake(id: string): boolean {
+  if (usedFakes.has(id)) {
+    return true
+  }
+  if (tableFakes === null) {
+    tableFakes = new Set()
+    for (const index of TABLE) {
+      if (index >= 0) {
+        tableFakes.add(candidate(index))
+      }
+    }
+  }
+  return tableFakes.has(id)
 }
 
 function fnv1a(text: string): number {
@@ -258,14 +287,95 @@ function swapBytes(base64: string, from: string, to: string): string {
   return bytes.toBase64()
 }
 
-function idFromCollection(text: string): string | null {
+type Json = Record<string, unknown>
+type Collection = Json & { accounts: Record<string, unknown> }
+
+function isJson(value: unknown): value is Json {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseCollection(text: string): Collection | null {
   try {
-    const parsed = JSON.parse(text) as { accounts?: Record<string, unknown> }
-    const ids = Object.keys(parsed.accounts ?? {})
-    return ids.length === 1 ? (ids[0] ?? null) : null
+    const parsed: unknown = JSON.parse(text)
+    return isJson(parsed) && isJson(parsed.accounts) ? (parsed as Collection) : null
   } catch {
     return null
   }
+}
+
+// The one account in the collection that is not a stand-in.
+function idFromCollection(text: string): string | null {
+  const parsed = parseCollection(text)
+  const ids = Object.keys(parsed?.accounts ?? {}).filter(id => !isFake(id))
+  return ids.length === 1 ? (ids[0] ?? null) : null
+}
+
+// What the buddy reads: the real account's record under the stand-in id, and no
+// other stand-in's record, so two entries can never share the id it looks up.
+function collectionForBuddy(text: string, real: string, fake: string): string | null {
+  const parsed = parseCollection(text)
+  if (parsed === null) {
+    return null
+  }
+  const accounts: Record<string, unknown> = {}
+  for (const [id, record] of Object.entries(parsed.accounts)) {
+    if (id !== real && !isFake(id)) {
+      accounts[id] = record
+    }
+  }
+  if (parsed.accounts[real] !== undefined) {
+    accounts[fake] = parsed.accounts[real]
+  }
+  return JSON.stringify({ ...parsed, accounts })
+}
+
+// A hatch is never lost: those on disk stay, whatever the buddy wrote.
+function mergeRecord(onDisk: unknown, written: unknown): unknown {
+  if (!isJson(written)) {
+    return onDisk
+  }
+  if (!isJson(onDisk)) {
+    return written
+  }
+  const out: Json = {
+    ...onDisk,
+    ...written,
+    hatches: { ...(isJson(onDisk.hatches) ? onDisk.hatches : {}), ...(isJson(written.hatches) ? written.hatches : {}) },
+  }
+  if (written.active === undefined && onDisk.active !== undefined) {
+    out.active = onDisk.active
+  }
+  // Seeded from the account id: the real account's stays.
+  if (onDisk.april !== undefined) {
+    out.april = onDisk.april
+  }
+  return out
+}
+
+// What goes to disk: every record the buddy filed under a stand-in, the current
+// one first, goes back under the real id, merged with what the disk holds.
+function collectionForDisk(text: string, disk: string | null, real: string, fake: string | null): string | null {
+  const parsed = parseCollection(text)
+  if (parsed === null) {
+    return null
+  }
+  const accounts: Record<string, unknown> = {}
+  let mine: unknown
+  for (const [id, record] of Object.entries(parsed.accounts)) {
+    if (id === fake) {
+      mine = record
+    } else if (id === real || isFake(id)) {
+      mine ??= record
+    } else {
+      accounts[id] = record
+    }
+  }
+  const onDisk = disk === null ? undefined : parseCollection(disk)?.accounts[real]
+  const merged = mergeRecord(onDisk, mine)
+  if (merged !== undefined) {
+    accounts[real] = merged
+  }
+  return JSON.stringify({ ...parsed, accounts })
 }
 
 function targetOf(d: Draft): Target | string {
@@ -357,12 +467,18 @@ function describe(got: Roll): string {
 const currentLine = (): string =>
   choice === null ? '当前：你账号本来的那只' : `当前：${summary(choice.roll)}`
 
-const AFTER = 'buddy 下次读取账号时会换过来（可能要等一会儿，或重启 Claude Code）；名字和性格也会跟着变。'
+const AFTER = '宠物马上会换过来，名字和性格也会跟着变。'
+
+// Running a command takes the session busy and back to idle, which is when the
+// buddy reads the account again: the pane's buttons run this one to show the
+// change at once.
+const STATUS = 'status'
 
 const HELP = [
   '不带参数运行会打开选择面板。也可以直接写：',
   '  /buddy-skin <编号|英文名|中文名> [普通|少见|稀有|史诗|传说] [闪光] [eye <眼睛>] [hat <帽子>]',
-  '  /buddy-skin off   恢复你账号本来的那只',
+  '  /buddy-skin off      恢复你账号本来的那只',
+  '  /buddy-skin status   看看现在是哪只',
 ].join('\n')
 
 export const register: Register = on => {
@@ -374,7 +490,7 @@ export const register: Register = on => {
     })
     try {
       if (!isLoaded) {
-        applySaved(await $.store.get('realId'), await $.store.get('choice'))
+        applySaved(await $.store.get('realId'), await $.store.get('choice'), await $.store.get('fakes'))
       }
     } catch {
       // A broken saved value means no choice.
@@ -393,6 +509,9 @@ export const register: Register = on => {
     if (words === 'help') {
       return { text: HELP }
     }
+    if (words === STATUS) {
+      return { text: currentLine() }
+    }
     if (words === 'off') {
       choice = null
       await $.store.set('choice', JSON.stringify(null))
@@ -409,6 +528,8 @@ export const register: Register = on => {
       return { text: '没找到这个组合，换一个条件再试。' }
     }
     choice = found
+    usedFakes.add(found.fakeId)
+    await $.store.set('fakes', JSON.stringify([...usedFakes]))
     await $.store.set('choice', JSON.stringify(found))
     await update($, current, () => currentLine())
     return { text: `已选：${describe(found.roll)}\n\n${AFTER}` }
@@ -496,9 +617,13 @@ export const register: Register = on => {
                 return
               }
               choice = found
+              usedFakes.add(found.fakeId)
+              await $.store.set('fakes', JSON.stringify([...usedFakes]))
               await $.store.set('choice', JSON.stringify(found))
               await update($, current, () => currentLine())
               await update($, status, () => `已选：${summary(found.roll)}。${AFTER}`)
+              // Queued until the session is idle, so not awaited here.
+              $.command.run({ command: 'buddy-skin', args: STATUS }).catch(() => undefined)
             }}
           />
           <Button
@@ -509,6 +634,7 @@ export const register: Register = on => {
               await $.store.set('choice', JSON.stringify(null))
               await update($, current, () => currentLine())
               await update($, status, () => `已恢复你账号本来的那只。${AFTER}`)
+              $.command.run({ command: 'buddy-skin', args: STATUS }).catch(() => undefined)
             }}
           />
         </Box>
@@ -525,10 +651,12 @@ export const register: Register = on => {
     }
     try {
       if (!isLoaded) {
-        applySaved(await $.store.get('realId'), await $.store.get('choice'))
+        applySaved(await $.store.get('realId'), await $.store.get('choice'), await $.store.get('fakes'))
       }
       const id = answer.value.accountId
-      if (typeof id === 'string' && id !== realId && id !== choice?.fakeId) {
+      // A stand-in is never taken for the real account, even one another
+      // copy of this mod handed out.
+      if (typeof id === 'string' && id !== realId && !isFake(id)) {
         realId = id
         await $.store.set('realId', id)
       }
@@ -549,7 +677,7 @@ export const register: Register = on => {
     }
     try {
       if (!isLoaded) {
-        applySaved(await $.store.get('realId'), await $.store.get('choice'))
+        applySaved(await $.store.get('realId'), await $.store.get('choice'), await $.store.get('fakes'))
       }
       const got = answer.value
       if (realId === null && kind === 'collection' && typeof got === 'string') {
@@ -559,6 +687,9 @@ export const register: Register = on => {
         return answer
       }
       if (typeof got === 'string') {
+        if (kind === 'collection') {
+          return { value: collectionForBuddy(got, realId, choice.fakeId) ?? got.split(realId).join(choice.fakeId) }
+        }
         return { value: got.split(realId).join(choice.fakeId) }
       }
       return { value: { ...got, base64: swapBytes(got.base64, realId, choice.fakeId) } }
@@ -567,14 +698,33 @@ export const register: Register = on => {
     }
   })
 
-  // The buddy saving its hatch collection: file it under the real id.
+  // The buddy saving its hatch collection: file it under the real id, its
+  // hatches kept. Also with no stand-in in use, so one written earlier under a
+  // stand-in is folded back.
   on('fs.write', async ($, e, next) => {
-    if (next.origin.plugin !== BUDDY || choice === null || realId === null) {
+    if (next.origin.plugin !== BUDDY || isBuddyFile(e.path) !== 'collection' || typeof e.text !== 'string') {
       return next(e)
     }
-    if (isBuddyFile(e.path) !== 'collection' || typeof e.text !== 'string') {
+    try {
+      if (!isLoaded) {
+        applySaved(await $.store.get('realId'), await $.store.get('choice'), await $.store.get('fakes'))
+      }
+      if (realId === null) {
+        return next(e)
+      }
+      let disk: string | null = null
+      try {
+        disk = await $.fs.read(e.path)
+      } catch {
+        // No file yet: nothing to keep.
+      }
+      const text = collectionForDisk(e.text, disk, realId, choice?.fakeId ?? null)
+      if (text !== null) {
+        return next({ ...e, text })
+      }
+      return choice === null ? next(e) : next({ ...e, text: e.text.split(choice.fakeId).join(realId) })
+    } catch {
       return next(e)
     }
-    return next({ ...e, text: e.text.split(choice.fakeId).join(realId) })
   })
 }
