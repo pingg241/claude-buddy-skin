@@ -1,0 +1,12 @@
+{
+  "name": "claude-buddy-skin",
+  "owner": { "name": "pingg241" },
+  "description": "buddy-skin: pick the species of your Claude Code /buddy pet",
+  "plugins": [
+    {
+      "name": "buddy-skin",
+      "source": "./",
+      "description": "Pick the species of your Claude Code /buddy pet, with that species' own frames and animations"
+    }
+  ]
+}

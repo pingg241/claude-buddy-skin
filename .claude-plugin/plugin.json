@@ -1,0 +1,10 @@
+{
+  "name": "buddy-skin",
+  "version": "1.0.0",
+  "description": "Pick the species of your Claude Code /buddy pet (rarity, shiny, eyes, hat too), with that species' own frames and animations",
+  "author": { "name": "pingg241" },
+  "homepage": "https://github.com/pingg241/claude-buddy-skin",
+  "license": "MIT",
+  "keywords": ["buddy", "pet", "mod"],
+  "types": "./types/index.d.ts"
+}
