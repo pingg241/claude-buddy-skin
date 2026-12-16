@@ -36,7 +36,7 @@ claude plugin install buddy-skin --marketplace pingg241/claude-buddy-skin
 - `/buddy-skin off`：恢复成你账号本来的那只。
 - `/buddy-skin status`：看看现在是哪只。
 
-点「应用」后宠物马上就会换过来：面板会自动运行一次 `/buddy-skin-status`（记录里会多一行当前状态），buddy 插件就在这时重新读取账号。你的选择会被记住，以后启动 Claude Code 自动生效。
+点「应用」后宠物马上就会换过来：面板会自动运行一次 `/buddy-skin-status`，buddy 插件就在这时重新读取账号。记录里会随之多一行 `buddy-skin registered /buddy-skin-status but no answer came back…`：这不是错误。插件自己运行的命令，引擎不会交给它自己回应，所以总会显示这一行，可以忽略。你的选择会被记住，以后启动 Claude Code 自动生效。
 
 ### 原理
 
@@ -92,7 +92,7 @@ claude plugin install buddy-skin --marketplace pingg241/claude-buddy-skin
 - `/buddy-skin off` brings back your account's own buddy.
 - `/buddy-skin status` shows which one is in use.
 
-The buddy changes as soon as you press 应用 (Apply): the picker runs `/buddy-skin-status` once (one line in the transcript), which is when the buddy plugin reads the account again. Your pick is saved and applies again whenever Claude Code starts.
+The buddy changes as soon as you press 应用 (Apply): the picker runs `/buddy-skin-status` once, which is when the buddy plugin reads the account again. That leaves a line `buddy-skin registered /buddy-skin-status but no answer came back…` in the transcript. It is not an error: the engine never lets a plugin answer a command it ran itself, so the line always shows and can be ignored. Your pick is saved and applies again whenever Claude Code starts.
 
 ### How it works
 
