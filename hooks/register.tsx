@@ -469,10 +469,12 @@ const currentLine = (): string =>
 
 const AFTER = '宠物马上会换过来，名字和性格也会跟着变。'
 
+const STATUS = 'status'
 // Running a command takes the session busy and back to idle, which is when the
 // buddy reads the account again: the pane's buttons run this one to show the
-// change at once.
-const STATUS = 'status'
+// change at once. A command of its own, since a command a hook runs skips that
+// hook, and the pane belongs to the /buddy-skin hook that opened it.
+const REFRESH = 'buddy-skin-status'
 
 const HELP = [
   '不带参数运行会打开选择面板。也可以直接写：',
@@ -488,6 +490,7 @@ export const register: Register = on => {
       description: '换 /buddy 宠物的物种（原生外观和动画），可挑稀有度、闪光、眼睛、帽子',
       argumentHint: '[物种 稀有度 闪光…，留空打开面板]',
     })
+    await $.command.register({ name: REFRESH, description: '看看 buddy-skin 现在是哪只', isHidden: true })
     try {
       if (!isLoaded) {
         applySaved(await $.store.get('realId'), await $.store.get('choice'), await $.store.get('fakes'))
@@ -498,6 +501,8 @@ export const register: Register = on => {
     await update($, current, () => currentLine())
     return next(e)
   })
+
+  on('command.run', { command: REFRESH }, async () => ({ text: currentLine() }))
 
   on('command.run', { command: 'buddy-skin' }, async ($, e) => {
     const words = e.args.trim()
@@ -623,7 +628,7 @@ export const register: Register = on => {
               await update($, current, () => currentLine())
               await update($, status, () => `已选：${summary(found.roll)}。${AFTER}`)
               // Queued until the session is idle, so not awaited here.
-              $.command.run({ command: 'buddy-skin', args: STATUS }).catch(() => undefined)
+              $.command.run({ command: REFRESH }).catch(() => undefined)
             }}
           />
           <Button
@@ -634,7 +639,7 @@ export const register: Register = on => {
               await $.store.set('choice', JSON.stringify(null))
               await update($, current, () => currentLine())
               await update($, status, () => `已恢复你账号本来的那只。${AFTER}`)
-              $.command.run({ command: 'buddy-skin', args: STATUS }).catch(() => undefined)
+              $.command.run({ command: REFRESH }).catch(() => undefined)
             }}
           />
         </Box>
